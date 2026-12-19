@@ -2,7 +2,7 @@ name: FreeClipMonitor
 options:
   bundleIdPrefix: com.freeclip
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "16.0"
   xcodeVersion: "16.0"
 
 settings:
@@ -17,7 +17,7 @@ targets:
   FreeClipMonitor:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "16.0"
     sources:
       - path: App
       - path: Shared
@@ -54,7 +54,7 @@ targets:
   FreeClipMonitorWidget:
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "16.0"
     sources:
       - path: Widget
       - path: Shared

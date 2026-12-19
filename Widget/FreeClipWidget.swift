@@ -114,9 +114,7 @@ struct FreeClipWidgetView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .containerBackground(for: .widget) {
-            Color(.systemBackground)
-        }
+        .homeWidgetBackground()
     }
 
     // MARK: - 桌面中号 (4x2)
@@ -144,9 +142,7 @@ struct FreeClipWidgetView: View {
                 miniRing(title: "耳机 2", unit: snap?.earbud2, lowThreshold: 15)
             }
         }
-        .containerBackground(for: .widget) {
-            Color(.systemBackground)
-        }
+        .homeWidgetBackground()
     }
 
     private func headerMeta(for snap: FreeClipSnapshot) -> String {
@@ -199,9 +195,7 @@ struct FreeClipWidgetView: View {
                 .font(.system(.caption, design: .rounded).bold())
         }
         .gaugeStyle(.accessoryCircular)
-        .containerBackground(for: .widget) {
-            Color.clear
-        }
+        .lockScreenWidgetBackground()
     }
 
     // MARK: - 锁屏矩形组件
@@ -221,9 +215,7 @@ struct FreeClipWidgetView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .containerBackground(for: .widget) {
-            Color.clear
-        }
+        .lockScreenWidgetBackground()
     }
 
     private func shortTime(_ date: Date) -> String {
@@ -250,5 +242,32 @@ struct FreeClipBatteryWidget: Widget {
         .configurationDisplayName("FreeClip 2")
         .description("查看充电盒与耳机电量。")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func homeWidgetBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            self.containerBackground(for: .widget) {
+                Color(.systemBackground)
+            }
+        } else {
+            self
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemBackground))
+        }
+    }
+
+    @ViewBuilder
+    func lockScreenWidgetBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            self.containerBackground(for: .widget) {
+                Color.clear
+            }
+        } else {
+            self
+        }
     }
 }

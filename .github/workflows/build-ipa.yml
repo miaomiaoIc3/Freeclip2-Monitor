@@ -3,6 +3,8 @@ name: Build FreeClipMonitor IPA
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -40,7 +42,7 @@ jobs:
           cp -r build/Build/Products/Release-iphoneos/FreeClipMonitor.app Payload/
 
           # Embed App Group entitlements via ad-hoc codesign so SideStore/AltStore
-          # detects and provisions the shared container for both the app and widget.
+          # and TrollStore both preserve and provision the shared container for app & widget.
           codesign --force --sign - \
             --entitlements Widget/FreeClipMonitorWidget.entitlements \
             --timestamp=none \
@@ -58,6 +60,13 @@ jobs:
           echo "=== Verify Widget Entitlements ==="
           codesign -d --entitlements - --xml Payload/FreeClipMonitor.app/PlugIns/FreeClipMonitorWidget.appex | tee /tmp/widget_ent.xml
           grep -F "group.com.freeclip.monitor" /tmp/widget_ent.xml
+
+          echo "=== Verify MinimumOSVersion (iOS 16.0) ==="
+          APP_MIN_OS=$(plutil -extract MinimumOSVersion raw Payload/FreeClipMonitor.app/Info.plist)
+          WIDGET_MIN_OS=$(plutil -extract MinimumOSVersion raw Payload/FreeClipMonitor.app/PlugIns/FreeClipMonitorWidget.appex/Info.plist)
+          echo "App MinimumOSVersion: $APP_MIN_OS, Widget MinimumOSVersion: $WIDGET_MIN_OS"
+          test "$APP_MIN_OS" = "16.0"
+          test "$WIDGET_MIN_OS" = "16.0"
 
           echo "=== Verify App Icon ==="
           test -f Payload/FreeClipMonitor.app/Assets.car

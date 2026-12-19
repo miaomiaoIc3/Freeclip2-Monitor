@@ -2,8 +2,8 @@ import Foundation
 import WidgetKit
 
 /// 主 App 与桌面/锁屏小组件共享的本地存储。
-/// 自动从已签名的 embedded.mobileprovision / ALTAppGroups 解析实际生效的 App Group ID，
-/// 兼容 SideStore / AltStore 重签时附加个人 TeamID 后缀的场景。
+/// 自动从已签名的 embedded.mobileprovision / ALTAppGroups / Bundle ID 解析实际生效的 App Group ID，
+/// 兼容 SideStore / AltStore 重签附加 TeamID 后缀以及 TrollStore 直接保留原生 App Group 的场景。
 final class SharedBatteryStore {
     static let shared = SharedBatteryStore()
 
@@ -13,6 +13,7 @@ final class SharedBatteryStore {
     private let sessionKey = "freeclip_earbud_session_v1"
     private let logsKey = "freeclip_debug_logs_v1"
     private let snapshotFilename = "freeclip_latest_snapshot_v1.json"
+    private let settingsFilename = "freeclip_monitor_settings_v1.json"
 
     let resolvedAppGroupID: String?
     let detectionCandidates: [String]
@@ -150,12 +151,23 @@ final class SharedBatteryStore {
 
     func saveSettings(_ settings: MonitorSettings) {
         if let data = try? JSONEncoder().encode(settings) {
+            if let dir = sharedContainerURL {
+                let fileURL = dir.appendingPathComponent(settingsFilename)
+                try? data.write(to: fileURL, options: .atomic)
+            }
             defaults.set(data, forKey: settingsKey)
             UserDefaults.standard.set(data, forKey: settingsKey)
         }
     }
 
     func loadSettings() -> MonitorSettings {
+        if let dir = sharedContainerURL {
+            let fileURL = dir.appendingPathComponent(settingsFilename)
+            if let data = try? Data(contentsOf: fileURL),
+               let settings = try? JSONDecoder().decode(MonitorSettings.self, from: data) {
+                return settings
+            }
+        }
         if let data = defaults.data(forKey: settingsKey),
            let settings = try? JSONDecoder().decode(MonitorSettings.self, from: data) {
             return settings

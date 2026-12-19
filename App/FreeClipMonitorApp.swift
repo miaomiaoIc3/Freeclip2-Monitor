@@ -21,7 +21,7 @@ struct FreeClipMonitorApp: App {
                     btManager.startForegroundScanning()
                 }
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase) { newPhase in
             switch newPhase {
             case .active:
                 Task { await btManager.refreshNotificationStatus() }

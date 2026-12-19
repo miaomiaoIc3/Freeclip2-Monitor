@@ -28,7 +28,7 @@ struct ContentView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("FreeClip 2")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button {
                             if bt.isScanning {
@@ -414,7 +414,7 @@ private struct DiagnosticsSheetView: View {
             .navigationTitle("诊断信息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") {
                         dismiss()
                     }
