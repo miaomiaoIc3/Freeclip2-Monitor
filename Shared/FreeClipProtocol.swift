@@ -37,7 +37,13 @@ struct BatteryUnit: Codable, Equatable {
     let level: Int?
     let isCharging: Bool
 
-    /// 电量有效且未处于充电态（已离开充电盒触点，处于盒外/佩戴态）
+    /// 电量有效且明确处于盒外放电态（未充电且低于 100%；满电 100% 停充具有二义性，不单独判定为出盒）
+    var isDefinitelyOutOfCase: Bool {
+        guard let level else { return false }
+        return !isCharging && level < 100
+    }
+
+    /// 电量有效且未处于充电态（含 100% 满电停充，仅作辅助判断）
     var isOutOfCase: Bool {
         level != nil && !isCharging
     }
@@ -45,6 +51,12 @@ struct BatteryUnit: Codable, Equatable {
     /// 电量有效且处于充电态（位于充电盒内接触触点）
     var isInCaseCharging: Bool {
         level != nil && isCharging
+    }
+
+    /// 电量有效且处于在盒充电或已满电（100%）停充态
+    var isInCaseOrFull: Bool {
+        guard let level else { return false }
+        return isCharging || level == 100
     }
 
     var displayText: String {
@@ -121,16 +133,38 @@ struct FreeClipSnapshot: Codable, Equatable {
         return "充电盒 \(caseText) · 左耳 \(earbud1.shortPercent) · 右耳 \(earbud2.shortPercent)"
     }
 
-    /// 至少一只耳机已离开充电盒触点（处于佩戴/盒外使用状态）
-    var anyBudOutOfCase: Bool {
+    /// 诊断日志摘要（附带充电闪电标记，便于排查满电停充与在盒状态）
+    var diagnosticSummaryLine: String {
+        "充电盒 \(caseBattery.displayText) · 左耳 \(earbud1.displayText) · 右耳 \(earbud2.displayText)"
+    }
+
+    /// 至少一只耳机明确处于盒外放电态（未充电且 <100%，且排除充电盒 0% 没电导致无法充电的场景）
+    var anyBudDefinitelyOutOfCase: Bool {
         guard hasBudChargingTelemetry else { return false }
-        return earbud1.isOutOfCase || earbud2.isOutOfCase
+        if caseBattery.level == 0 { return false }
+        return earbud1.isDefinitelyOutOfCase || earbud2.isDefinitelyOutOfCase
+    }
+
+    /// FDEE 广播中至少一只耳机未上报电量（0x7F -> nil），表明该耳机已不在盒内
+    var anyBudMissingInCaseBroadcast: Bool {
+        source == .fdeeBroadcast && (earbud1.level == nil || earbud2.level == nil)
+    }
+
+    /// 至少一只耳机已离开充电盒触点（等价于明确盒外放电）
+    var anyBudOutOfCase: Bool {
+        anyBudDefinitelyOutOfCase
     }
 
     /// 双耳均已上报有效电量且均在盒内充电（全部归盒状态）
     var allBudsInCaseCharging: Bool {
         guard hasBudChargingTelemetry else { return false }
         return earbud1.isInCaseCharging && earbud2.isInCaseCharging
+    }
+
+    /// 双耳均已上报有效电量，且各自都在盒内充电或已满电（100%）停充
+    var allBudsInCaseOrFull: Bool {
+        guard hasBudChargingTelemetry else { return false }
+        return earbud1.isInCaseOrFull && earbud2.isInCaseOrFull
     }
 
     /// 电量、充电或盒盖状态是否相对上次有实质变化
@@ -227,17 +261,19 @@ enum FreeClipProtocol {
     // ------------------------------------------------------------------------
     // 通道 A：解析 FDEE 广播 Service Data
     //
-    // 已通过真机对照实测验证的 3 组原始报文：
+    // 已通过真机对照实测验证的原始报文：
     //   开盖未插线: 01 02 03 FF 0C 00 00 01 67 01 03 8A AB 64 E4 E4 F2 90
     //   合盖插线充: 01 02 00 FF 08 00 00 01 67 01 03 4C AB E4 E4 E4 80
     //   合盖未插线: 01 02 00 FF 08 00 00 01 67 01 03 4C AB 64 E4 E4 80
+    //   合盖满电停充: 01 02 00 FF 08 00 00 01 67 17 03 8C AB 64 E4 64 80
     //
     // 字节含义：
     //   [0..1]  01 02       状态广播帧头
     //   [2]     03 / 00     盒盖状态（03=开盖，00=合盖）
     //   [3]     FF          状态标识
     //   [5..8]  00 00 01 67 FreeClip 2 型号 ID
-    //   [9..10] 01 03       3 路电量数据标记
+    //   [9]     01 / 17 ... 配色/批次子标识（不同配色不同，不可写死）
+    //   [10]    03          3 路电量数据标记
     //   [13]    充电盒电量  (bit7=是否充电, bit0..6=电量 0~100)
     //   [14]    耳机 1 电量 (bit7=是否充电, bit0..6=电量 0~100)
     //   [15]    耳机 2 电量 (bit7=是否充电, bit0..6=电量 0~100)
@@ -251,10 +287,9 @@ enum FreeClipProtocol {
             return nil
         }
 
-        // 校验型号段（00 00 01 67）或电池标记段（01 03）
+        // 严格校验 FreeClip 2 型号段（00 00 01 67），兼容全部配色/批次（字节[9]），同时杜绝附近其他华为设备串台
         let isFreeClip2Model = bytes[5] == 0x00 && bytes[6] == 0x00 && bytes[7] == 0x01 && bytes[8] == 0x67
-        let hasBatteryMarker = bytes[9] == 0x01 && bytes[10] == 0x03
-        guard isFreeClip2Model || hasBatteryMarker else {
+        guard isFreeClip2Model else {
             return nil
         }
 

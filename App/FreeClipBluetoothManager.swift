@@ -230,16 +230,28 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
         }
     }
 
-    /// 处理新到达的电量报文（以双耳是否在盒充电作为核心物理判据）
+    /// 处理新到达的电量报文（结合双耳充电/满电状态、盒盖状态与蓝牙/音频连接态综合判定）
     private func evaluateSnapshotTransition(_ snapshot: FreeClipSnapshot, suppressAutoNotify: Bool) {
         if pendingColdLaunchReconcile {
             resolveColdLaunchWithSnapshot(snapshot, suppressAutoNotify: suppressAutoNotify)
             return
         }
 
+        let isConfirmedWearing = snapshot.anyBudDefinitelyOutOfCase
+            || (snapshot.anyBudMissingInCaseBroadcast && isDeviceConnected)
+
         switch sessionState {
         case .idle:
-            if snapshot.anyBudOutOfCase {
+            if snapshot.lidState == .open {
+                cancelDisconnectWatchdog()
+                let target: EarbudSessionState = isConfirmedWearing ? .wearing : .openedInCase
+                enterConnectedSession(
+                    targetState: target,
+                    eventAt: snapshot.timestamp,
+                    reason: "检测到充电盒开盖",
+                    suppressNotify: suppressAutoNotify
+                )
+            } else if isConfirmedWearing && isDeviceConnected {
                 cancelDisconnectWatchdog()
                 enterConnectedSession(
                     targetState: .wearing,
@@ -247,36 +259,30 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
                     reason: "检测到耳机离开充电盒",
                     suppressNotify: suppressAutoNotify
                 )
-            } else if snapshot.lidState == .open {
-                cancelDisconnectWatchdog()
-                enterConnectedSession(
-                    targetState: .openedInCase,
-                    eventAt: snapshot.timestamp,
-                    reason: "检测到充电盒开盖",
-                    suppressNotify: suppressAutoNotify
-                )
             }
 
         case .openedInCase:
-            if snapshot.anyBudOutOfCase {
+            if isConfirmedWearing {
                 cancelDisconnectWatchdog()
                 updateSessionState(.wearing)
                 log("耳机已出盒佩戴，维持当前连接会话")
             } else if snapshot.lidState == .closed {
-                cancelDisconnectWatchdog()
-                enterDisconnectedSession(
-                    targetState: .idle,
-                    eventAt: snapshot.timestamp,
-                    reason: "充电盒已合盖",
-                    suppressNotify: suppressAutoNotify
-                )
+                if snapshot.allBudsInCaseCharging || !isDeviceConnected {
+                    cancelDisconnectWatchdog()
+                    enterDisconnectedSession(
+                        targetState: .idle,
+                        eventAt: snapshot.timestamp,
+                        reason: "充电盒已合盖",
+                        suppressNotify: suppressAutoNotify
+                    )
+                }
             } else if isDeviceConnected {
                 touchSessionTimestamp()
             }
 
         case .wearing:
-            if snapshot.anyBudOutOfCase {
-                // 至少一只耳机仍在盒外（含单耳佩戴且另一只在盒合盖充电的场景），维持佩戴态绝不打扰
+            if isConfirmedWearing {
+                // 至少一只耳机明确在盒外放电（含单耳佩戴且另一只在盒合盖充电的场景），维持佩戴态绝不打扰
                 cancelDisconnectWatchdog()
                 touchSessionTimestamp()
             } else if snapshot.allBudsInCaseCharging {
@@ -292,10 +298,19 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
                 if nextState == .returnedToCase && !isDeviceConnected {
                     scheduleReturnedToCaseIdleReset()
                 }
+            } else if snapshot.lidState == .closed && !isDeviceConnected && snapshot.allBudsInCaseOrFull {
+                // 双耳均在盒（含满电 100% 停充导致充电位归零的场景），且盒盖已合并、音频与 GATT 均已断开
+                cancelDisconnectWatchdog()
+                enterDisconnectedSession(
+                    targetState: .idle,
+                    eventAt: snapshot.timestamp,
+                    reason: "双耳已归盒合盖且连接已断开",
+                    suppressNotify: suppressAutoNotify
+                )
             }
 
         case .returnedToCase:
-            if snapshot.anyBudOutOfCase {
+            if isConfirmedWearing {
                 // 用户未关盖又重新取出耳机佩戴，开启新一轮连接会话
                 cancelDisconnectWatchdog()
                 enterConnectedSession(
@@ -368,10 +383,16 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
         coldLaunchReconcileTask?.cancel()
         coldLaunchReconcileTask = nil
 
-        if snapshot.anyBudOutOfCase {
+        let isConfirmedWearing = snapshot.anyBudDefinitelyOutOfCase
+            || (snapshot.anyBudMissingInCaseBroadcast && isDeviceConnected)
+
+        if isConfirmedWearing && isDeviceConnected {
             // 耳机仍在耳朵上未充电，无缝延续佩戴态，不弹重复连接通知
             updateSessionState(.wearing)
             log("后台唤醒确认耳机仍在佩戴中，跳过重复通知")
+        } else if snapshot.lidState == .closed && !isDeviceConnected {
+            updateSessionState(.idle)
+            log("后台唤醒确认充电盒已合盖未连接，归位待机态")
         } else if snapshot.lidState == .open || (snapshot.allBudsInCaseCharging && isDeviceConnected) {
             // 双耳均在盒充电且当前刚开盖连接，按新开盖会话处理
             enterConnectedSession(
@@ -380,6 +401,9 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
                 reason: "检测到新开盖会话",
                 suppressNotify: suppressAutoNotify
             )
+        } else if isDeviceConnected {
+            updateSessionState(.wearing)
+            log("后台唤醒确认设备仍保持连接，延续当前会话")
         } else {
             updateSessionState(.idle)
         }
@@ -785,7 +809,7 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
             } else {
                 cancelDisconnectWatchdog()
                 if sessionState == .idle || sessionState == .returnedToCase {
-                    let target: EarbudSessionState = (result?.anyBudOutOfCase == true) ? .wearing : .openedInCase
+                    let target: EarbudSessionState = (result?.anyBudDefinitelyOutOfCase == true) ? .wearing : .openedInCase
                     updateSessionState(target)
                     lastSessionConnectedAt = Date()
                     BatteryNotificationManager.shared.resetChannelCooldown(for: .connect)
@@ -858,7 +882,7 @@ final class FreeClipBluetoothManager: NSObject, ObservableObject {
         let now = Date()
         if changed || lastSnapshotLogAt == nil || now.timeIntervalSince(lastSnapshotLogAt!) >= 30 {
             lastSnapshotLogAt = now
-            log("[\(snapshot.source.rawValue)] \(snapshot.summaryLine) (\(snapshot.lidState.rawValue))")
+            log("[\(snapshot.source.rawValue)] \(snapshot.diagnosticSummaryLine) (\(snapshot.lidState.rawValue))")
         }
 
         // 充电盒充满 100% 提醒
