@@ -4,7 +4,7 @@
 
 在 iPhone 上用华为 FreeClip 2 时，系统自带的电池组件看不到充电盒电量，官方 App 又需要每次手动打开。这个项目是写给自己的小工具，用来直接通过蓝牙读取充电盒和双耳电量，并同步到桌面小组件和系统通知里。
 
-目前处于 `v0.9.2` 公开测试阶段，仍在持续维护，遇到问题欢迎提 Issue。
+目前处于 `v0.9.3` 公开测试阶段，仍在持续维护，遇到问题欢迎提 Issue。
 
 ## 功能
 
@@ -15,7 +15,7 @@
 
 ## 前置条件
 
-- **系统版本**：iOS 17.0 及以上。
+- **系统版本**：iOS 16.0 及以上（iOS 16 + TrollStore 已真机实测通过）。
 - **签名工具**：因为未上架 App Store，需要通过侧载工具签名安装：
   - **已有个人 UDID 证书**（如 Feather / 轻松签）或 **TrollStore** 用户：无需电脑，直接跳到「安装 FreeClip 2」。
   - **使用免费 Apple ID**（推荐 **SideStore**）：首次安装需要一台 Windows / Mac 电脑和数据线完成初始化，之后日常更新和续签都在手机上完成。
@@ -62,7 +62,7 @@
 
 ### 方式二：直接下载 `.ipa` 安装
 
-在 [Releases 页面](https://github.com/miaomiaoIc3/Freeclip2-Monitor/releases/latest) 下载 `FreeClipMonitor-v0.9.2.ipa`，导入 SideStore / Feather / 轻松签 / TrollStore / Sideloadly 安装即可。
+在 [Releases 页面](https://github.com/miaomiaoIc3/Freeclip2-Monitor/releases/latest) 下载 `FreeClipMonitor-v0.9.3.ipa`，导入 SideStore / Feather / 轻松签 / TrollStore / Sideloadly 安装即可。
 
 > 若覆盖更新后桌面或通知横幅仍显示空白网格图标，重启一次 iPhone 清理系统图标缓存即可。
 
@@ -77,6 +77,8 @@
 1. 触发条件选 **蓝牙** → 设备选 **HUAWEI FreeClip 2** → 勾选 **已断开连接** → 选 **立即运行**。
 2. 动作搜索本 App 提供的 **获取 FreeClip 2 电量**（如需不弹界面静默尝试，可选 **后台获取 FreeClip 2 电量**）。
 
+> **iOS 16 说明**：受 iOS 16 系统限制，快捷指令中的蓝牙自动化不支持免确认「立即运行」（触发时需点通知横幅确认）；主 App 的 CoreBluetooth 后台恢复与音频路由监听可独立工作。
+
 ### 2. SideStore 定时自动续签（免去每 7 天手动点刷新）
 
 - 直接导入现成的快捷指令：[SideStore 自动续签（iCloud 链接）](https://www.icloud.com/shortcuts/96aa821eefc2459cbd1d342eb616cf29)
@@ -88,7 +90,7 @@
 目前仅在 **HUAWEI FreeClip 2** 上真机验证过。
 
 App 通过两个通道读取电量：
-- **BLE 广播 (`FDEE`)**：解析 `01 02 <lid> FF ... 00 00 01 67 01 03 ... [盒] [耳1] [耳2]`，低 7 位为电量百分比，最高位为充电状态。
+- **BLE 广播 (`FDEE`)**：解析 `01 02 <lid> FF ... 00 00 01 67 <配色> 03 ... [盒] [耳1] [耳2]`，低 7 位为电量百分比，最高位为充电状态。
 - **GATT 服务 (`FD21`)**：向特征值发送查电量帧 `5A0003000108DF73`，解析返回报文中的三路电量。
 
 如果你用的是 FreeClip 一代或其他华为耳机，可以用 LightBlue 抓一下广播里的 `FDEE` 数据并提交到 Issue，后续可以一起适配。
